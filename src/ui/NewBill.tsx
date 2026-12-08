@@ -2,7 +2,15 @@ import { useWallet } from '@solana/wallet-adapter-react';
 import { useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
 import { rememberBill } from '../app/storage';
 import { NAME_MAX, TITLE_MAX } from '../domain/bill';
-import { billFromDraft, previewSplit, type Draft, type DraftError, type Field } from '../domain/draft';
+import {
+  billFromDraft,
+  draftTotal,
+  previewSplit,
+  removeParticipant,
+  type Draft,
+  type DraftError,
+  type Field,
+} from '../domain/draft';
 import { billHash } from '../domain/link';
 import { MAX_PARTICIPANTS } from '../domain/split';
 import { Money, plain } from './bits';
@@ -12,6 +20,7 @@ const RULES = [
   ['equal', 'Equally'],
   ['exact', 'Exact amounts'],
   ['percent', 'Percent'],
+  ['itemized', 'By item'],
 ] as const;
 
 const ASSET_OPTIONS = [
@@ -20,7 +29,8 @@ const ASSET_OPTIONS = [
 ] as const;
 
 type Person = Draft['participants'][number] & { key: number };
-type Form = Omit<Draft, 'participants'> & { participants: Person[] };
+type Item = Draft['items'][number] & { key: number };
+type Form = Omit<Draft, 'participants' | 'items'> & { participants: Person[]; items: Item[] };
 
 const EMPTY: Form = {
   title: '',
@@ -29,6 +39,9 @@ const EMPTY: Form = {
   organizerName: '',
   rule: 'equal',
   participants: [{ key: 0, name: '', value: '' }],
+  items: [{ key: 0, name: '', price: '', people: [] }],
+  tax: '',
+  tip: '',
 };
 
 export function NewBill() {
@@ -38,6 +51,8 @@ export function NewBill() {
   const [submitted, setSubmitted] = useState<DraftError | null>(null);
   const nextKey = useRef(1);
   const preview = previewSplit(form);
+  const itemized = form.rule === 'itemized';
+  const valued = form.rule === 'exact' || form.rule === 'percent';
 
   const patch = (change: Partial<Form>) => {
     setForm((f) => ({ ...f, ...change }));
@@ -45,6 +60,8 @@ export function NewBill() {
   };
   const patchPerson = (index: number, change: Partial<Person>) =>
     patch({ participants: form.participants.map((p, i) => (i === index ? { ...p, ...change } : p)) });
+  const patchItem = (index: number, change: Partial<Item>) =>
+    patch({ items: form.items.map((item, i) => (i === index ? { ...item, ...change } : item)) });
 
   // A split that cannot add up is shown as soon as it happens, other errors after Create.
   const shown = submitted ?? (!preview.ok && preview.error.field === 'split' ? preview.error : null);
@@ -78,21 +95,32 @@ export function NewBill() {
       />
 
       <div className="field">
-        <label htmlFor="total">Total you paid</label>
-        <input
-          id="total"
-          data-field="total"
-          name="total"
-          className="total-input"
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder="0.00"
-          value={form.total}
-          aria-invalid={errorFor('total') ? true : undefined}
-          aria-describedby={errorFor('total') ? 'total-error' : undefined}
-          onChange={(e) => patch({ total: e.target.value })}
-        />
-        <FieldError id="total-error" message={errorFor('total')} />
+        {itemized ? (
+          <>
+            <span className="label">Total from items, tax and tip</span>
+            <p className="total-readout">
+              <Money units={draftTotal(form)} asset={form.asset} hero />
+            </p>
+          </>
+        ) : (
+          <>
+            <label htmlFor="total">Total you paid</label>
+            <input
+              id="total"
+              data-field="total"
+              name="total"
+              className="total-input"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0.00"
+              value={form.total}
+              aria-invalid={errorFor('total') ? true : undefined}
+              aria-describedby={errorFor('total') ? 'total-error' : undefined}
+              onChange={(e) => patch({ total: e.target.value })}
+            />
+            <FieldError id="total-error" message={errorFor('total')} />
+          </>
+        )}
         <Segmented
           legend="Currency"
           name="asset"
@@ -131,7 +159,7 @@ export function NewBill() {
                   value={person.name}
                   onChange={(e) => patchPerson(i, { name: e.target.value })}
                 />
-                {form.rule !== 'equal' && (
+                {valued && (
                   <input
                     data-field={`value-${i}`}
                     name={`value-${i}`}
@@ -150,7 +178,7 @@ export function NewBill() {
                   className="btn btn-quiet btn-icon"
                   aria-label={`Remove Participant ${i + 1}`}
                   disabled={form.participants.length === 1}
-                  onClick={() => patch({ participants: form.participants.filter((_, j) => j !== i) })}
+                  onClick={() => patch(removeParticipant(form, i))}
                 >
                   ×
                 </button>
@@ -170,7 +198,98 @@ export function NewBill() {
         </button>
       </fieldset>
 
+      {itemized && (
+        <fieldset className="items">
+          <legend>What was on the bill?</legend>
+          <ul className="stack">
+            {form.items.map((item, i) => (
+              <li key={item.key} className="item">
+                <div className="person-inputs">
+                  <input
+                    name={`item-${i}`}
+                    className="grow"
+                    aria-label={`Item ${i + 1} name`}
+                    placeholder="Item"
+                    maxLength={NAME_MAX}
+                    value={item.name}
+                    onChange={(e) => patchItem(i, { name: e.target.value })}
+                  />
+                  <input
+                    data-field={`price-${i}`}
+                    name={`price-${i}`}
+                    className="value-input"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    aria-label={`Item ${i + 1} price in ${form.asset}`}
+                    aria-invalid={errorFor(`price-${i}`) ? true : undefined}
+                    placeholder="0.00"
+                    value={item.price}
+                    onChange={(e) => patchItem(i, { price: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-icon"
+                    aria-label={`Remove item ${i + 1}`}
+                    disabled={form.items.length === 1}
+                    onClick={() => patch({ items: form.items.filter((_, j) => j !== i) })}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="chips" role="group" aria-label={`Who had item ${i + 1}`}>
+                  {['You', ...form.participants.map((p, n) => p.name.trim() || `Person ${n + 1}`)].map((name, slot) => {
+                    const on = item.people.includes(slot);
+                    return (
+                      <button
+                        key={slot === 0 ? 'you' : form.participants[slot - 1]!.key}
+                        type="button"
+                        className="chip"
+                        data-field={slot === 0 ? `people-${i}` : undefined}
+                        aria-pressed={on}
+                        onClick={() =>
+                          patchItem(i, { people: on ? item.people.filter((p) => p !== slot) : [...item.people, slot] })
+                        }
+                      >
+                        {name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <FieldError message={errorFor(`price-${i}`) ?? errorFor(`people-${i}`)} />
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => patch({ items: [...form.items, { key: nextKey.current++, name: '', price: '', people: [] }] })}
+          >
+            Add item
+          </button>
+          <div className="charges">
+            {(['tax', 'tip'] as const).map((key) => (
+              <TextField
+                key={key}
+                id={key}
+                label={key === 'tax' ? 'Tax' : 'Tip'}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0.00"
+                value={form[key]}
+                error={errorFor(key)}
+                onChange={(e) => patch({ [key]: e.target.value })}
+              />
+            ))}
+          </div>
+          <p className="muted small">
+            Tax and tip follow what each person had. People see only their amount. The item list is not saved and is not
+            in the bill link.
+          </p>
+        </fieldset>
+      )}
+
       <div className="summary">
+        {itemized && !preview.ok && !shown && <p className="muted small">{preview.error.message}</p>}
         {preview.ok && (
           <p>
             Your own part, not collected: <Money units={preview.value.organizer} asset={form.asset} />

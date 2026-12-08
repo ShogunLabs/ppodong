@@ -15,7 +15,8 @@ Split a bill, send one link, get paid back on Solana. Terms are defined in [GLOS
 |---|---------|-----------|
 | 1 | Connect any Wallet Standard wallet | Connect, show short address, disconnect |
 | 2 | Create a Bill | Title, total, SOL or USDC, Organizer name, 1 to 10 Participants |
-| 3 | Three split rules | Equal, exact, percent. Equal and percent Shares are whole cents (0.00001 for SOL). Shares plus the Organizer's portion equal the total to the last base unit |
+| 3 | Four split rules | Equal, exact, percent, itemized. Equal, percent and itemized Shares are whole cents (0.00001 for SOL). Shares plus the Organizer's portion equal the total to the last base unit |
+| 3a | Itemized split with tax and tip | Each Item is shared among the people who had it, tax and tip follow each person's subtotal, the total is derived. Items are not in the Bill link |
 | 4 | Bill link | Copy button and native share. A broken or malformed link shows a clear error |
 | 5 | Pay with connected wallet | Signing, confirming, settled and failed states are all visible |
 | 6 | Pay by phone | Solana Pay QR per Share |
@@ -30,7 +31,6 @@ Devnet only. Mainnet is a deliberate later step.
 
 | Feature | Why it waits |
 |---------|--------------|
-| Itemized split with tax and tip | Largest UI cost. First candidate after the MVP |
 | Receipt photo scanning | Needs a server and a model |
 | On-chain Bill program (Anchor) | See [ADR 0001](adr/0001-no-custom-program-for-mvp.md) |
 | Accounts, sync across devices | Needs a backend or the program |

@@ -11,7 +11,10 @@ _Avoid_: member, friend, debtor
 **Share**: The exact amount one Participant owes on one Bill.
 _Avoid_: split, portion
 
-**Split rule**: How the total is divided: equal, by exact amounts, or by percent.
+**Split rule**: How the total is divided: equal, by exact amounts, by percent, or by item.
+
+**Item**: One line of what was bought, with a price and the people who had it. Used only to work out Shares; it is not part of the Bill.
+_Avoid_: line, product, dish
 
 **Payment**: A transfer on Solana that settles exactly one Share.
 

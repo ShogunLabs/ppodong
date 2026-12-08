@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { billFromDraft, previewSplit, type Draft } from './draft';
+import { billFromDraft, draftTotal, previewSplit, removeParticipant, type Draft } from './draft';
 
 const WALLET = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
 
@@ -13,6 +13,9 @@ const draft = (over: Partial<Draft> = {}): Draft => ({
     { name: 'Joon', value: '' },
     { name: 'Ari', value: '' },
   ],
+  items: [],
+  tax: '',
+  tip: '',
   ...over,
 });
 
@@ -73,5 +76,61 @@ describe('billFromDraft', () => {
     expect(field({ organizerName: '' })).toBe('organizer');
     expect(field({ participants: [{ name: '', value: '' }] })).toBe('name-0');
     expect(field({ participants: [{ name: 'Joon', value: '' }, { name: 'joon', value: '' }] })).toBe('name-1');
+  });
+});
+
+describe('itemized drafts', () => {
+  const itemized = (over: Partial<Draft> = {}) =>
+    draft({
+      rule: 'itemized',
+      total: 'ignored',
+      items: [
+        { name: 'Burger', price: '12', people: [1] },
+        { name: 'Salad', price: '9', people: [2] },
+        { name: 'Fries', price: '5', people: [0, 1, 2] },
+      ],
+      tax: '2.60',
+      tip: '5.20',
+      ...over,
+    });
+
+  test('derives the total from the items, tax and tip', () => {
+    expect(draftTotal(itemized())).toBe(33_800_000n);
+    expect(draftTotal(itemized({ tax: '', tip: 'x', items: [{ name: '', price: '1.5', people: [] }] }))).toBe(1_500_000n);
+  });
+
+  test('makes a Bill whose Shares come from the items', () => {
+    const result = billFromDraft(itemized(), WALLET);
+    expect(result.ok && result.value.organizer.amount).toBe(2_180_000n);
+    expect(result.ok && result.value.shares.map((s) => s.amount)).toEqual([17_760_000n, 13_860_000n]);
+  });
+
+  test('points at the item that is wrong', () => {
+    const problem = (over: Partial<Draft>) => {
+      const result = billFromDraft(itemized(over), WALLET);
+      return result.ok ? 'ok' : result.error.field;
+    };
+    const item = (price: string, people: number[]) => [{ name: '', price, people }];
+    expect(problem({ items: [] })).toBe('split');
+    expect(problem({ items: item('', [1, 2]) })).toBe('price-0');
+    expect(problem({ items: item('0', [1, 2]) })).toBe('price-0');
+    expect(problem({ items: item('5', []) })).toBe('people-0');
+    expect(problem({ items: item('5', [1]) })).toBe('name-1');
+    expect(problem({ tax: '1,5' })).toBe('tax');
+    expect(problem({ tip: '-1' })).toBe('tip');
+  });
+
+  test('removing a Participant keeps every item on the same people', () => {
+    const three = itemized({
+      participants: [
+        { name: 'Joon', value: '' },
+        { name: 'Ari', value: '' },
+        { name: 'Sol', value: '' },
+      ],
+      items: [{ name: '', price: '1', people: [0, 1, 2, 3] }, { name: '', price: '1', people: [3] }],
+    });
+    const after = removeParticipant(three, 1);
+    expect(after.participants.map((p) => p.name)).toEqual(['Joon', 'Sol']);
+    expect(after.items.map((i) => i.people)).toEqual([[0, 1, 2], [2]]);
   });
 });

@@ -105,3 +105,52 @@ describe('split', () => {
     expect(split(100n, 2, { kind: 'exact', amounts: [10n] })).toEqual({ ok: false, error: { kind: 'arity' } });
   });
 });
+
+describe('split, itemized', () => {
+  const CENT = 10_000n;
+  const items = [
+    { price: 12_000_000n, people: [1] },
+    { price: 9_000_000n, people: [2] },
+    { price: 5_000_000n, people: [0, 1, 2] },
+  ];
+
+  test('shares each item among its people, spreads tax and tip by subtotal, and rounds in the Organizer\u2019s favour', () => {
+    // Exact portions are 2.166667, 17.766667 and 13.866666 USDC. Participants round down to the cent.
+    expect(split(33_800_000n, 2, { kind: 'itemized', items, tax: 2_600_000n, tip: 5_200_000n }, CENT)).toEqual({
+      ok: true,
+      value: { organizer: 2_180_000n, shares: [17_760_000n, 13_860_000n] },
+    });
+  });
+
+  test('an Organizer who had nothing keeps nothing', () => {
+    const rule = { kind: 'itemized' as const, items: [{ price: 1_000_000n, people: [1] }], tax: 100_000n, tip: 0n };
+    expect(split(1_100_000n, 1, rule, CENT)).toEqual({ ok: true, value: { organizer: 0n, shares: [1_100_000n] } });
+  });
+
+  test('falls back to base units when the total is too small for the step', () => {
+    const rule = { kind: 'itemized' as const, items: [{ price: 10n, people: [0, 1, 2] }], tax: 0n, tip: 0n };
+    expect(split(10n, 2, rule, CENT)).toEqual({ ok: true, value: { organizer: 4n, shares: [3n, 3n] } });
+  });
+
+  const one = (item: { price: bigint; people: number[] }, total = item.price) =>
+    split(total, 2, { kind: 'itemized', items: [{ price: 100n, people: [1, 2] }, item], tax: 0n, tip: 0n });
+
+  test('every item needs a price and at least one real person, once', () => {
+    expect(one({ price: 0n, people: [1] }, 100n)).toEqual({ ok: false, error: { kind: 'item-price', index: 1 } });
+    for (const people of [[], [3], [-1], [1, 1]]) {
+      expect(one({ price: 50n, people }, 150n)).toEqual({ ok: false, error: { kind: 'item-people', index: 1 } });
+    }
+  });
+
+  test('every Participant must end up owing something', () => {
+    const rule = { kind: 'itemized' as const, items: [{ price: 100n, people: [0, 1] }], tax: 10n, tip: 0n };
+    expect(split(110n, 2, rule)).toEqual({ ok: false, error: { kind: 'zero-share', index: 1 } });
+  });
+
+  test('the total is the items plus tax and tip', () => {
+    expect(split(33_800_001n, 2, { kind: 'itemized', items, tax: 2_600_000n, tip: 5_200_000n })).toEqual({
+      ok: false,
+      error: { kind: 'total-mismatch' },
+    });
+  });
+});

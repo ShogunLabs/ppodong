@@ -10,7 +10,11 @@ export const MAX_PARTICIPANTS = 10;
 export type SplitRule =
   | { kind: 'equal' }
   | { kind: 'exact'; amounts: bigint[] }
-  | { kind: 'percent'; basisPoints: number[] };
+  | { kind: 'percent'; basisPoints: number[] }
+  | { kind: 'itemized'; items: Item[]; tax: bigint; tip: bigint };
+
+/** One line of a receipt. `people` are slots: 0 is the Organizer, 1.. the Participants. */
+export type Item = { price: bigint; people: number[] };
 
 export type SplitError =
   | { kind: 'participant-count'; count: number }
@@ -18,6 +22,10 @@ export type SplitError =
   | { kind: 'exceeds-total'; over: bigint }
   | { kind: 'percent-over'; basisPoints: number }
   | { kind: 'percent-invalid'; index: number }
+  | { kind: 'item-price'; index: number }
+  | { kind: 'item-people'; index: number }
+  | { kind: 'no-items' }
+  | { kind: 'total-mismatch' }
   | { kind: 'zero-share'; index: number };
 
 export type SplitAmounts = { organizer: bigint; shares: bigint[] };
@@ -75,6 +83,8 @@ function slotAmounts(
     return slots;
   };
   switch (rule.kind) {
+    case 'itemized':
+      return itemizedAmounts(total, participants, rule, unit);
     case 'equal':
       return ok(rounded(Array.from({ length: participants + 1 }, () => 1n)));
     case 'exact': {
@@ -92,4 +102,35 @@ function slotAmounts(
       return ok(rounded([10_000 - covered, ...rule.basisPoints].map(BigInt)));
     }
   }
+}
+
+/**
+ * Each item is shared among its people, then tax and tip follow each slot's item subtotal.
+ * Participants round down to `unit`, so the Organizer takes what rounding leaves over.
+ */
+function itemizedAmounts(
+  total: bigint,
+  participants: number,
+  { items, tax, tip }: Extract<SplitRule, { kind: 'itemized' }>,
+  unit: bigint,
+): Result<bigint[], SplitError> {
+  if (items.length === 0) return err({ kind: 'no-items' });
+  const subtotals = Array.from({ length: participants + 1 }, () => 0n);
+  for (const [index, item] of items.entries()) {
+    if (item.price <= 0n) return err({ kind: 'item-price', index });
+    // Slot order, so an indivisible base unit goes to the Organizer first.
+    const people = [...new Set(item.people)].sort((a, b) => a - b);
+    const known = people.every((p) => Number.isInteger(p) && p >= 0 && p <= participants);
+    if (people.length === 0 || people.length !== item.people.length || !known) {
+      return err({ kind: 'item-people', index });
+    }
+    allocate(item.price, people.map(() => 1n)).forEach((part, i) => {
+      subtotals[people[i]!] = subtotals[people[i]!]! + part;
+    });
+  }
+  if (subtotals.reduce((a, b) => a + b, tax + tip) !== total) return err({ kind: 'total-mismatch' });
+
+  const charges = allocate(tax + tip, subtotals);
+  const shares = subtotals.slice(1).map((subtotal, i) => ((subtotal + charges[i + 1]!) / unit) * unit);
+  return ok([shares.reduce((rest, share) => rest - share, total), ...shares]);
 }

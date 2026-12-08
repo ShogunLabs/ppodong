@@ -657,6 +657,60 @@ input:not([type='radio']).total-input {
   flex: none;
 }
 
+.label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.total-readout {
+  min-height: 88px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+
+.items .stack {
+  margin-bottom: var(--s2);
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.chip {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 0 var(--s2);
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 14px var(--body);
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.charges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s2);
+  margin: var(--s3) 0 var(--s1);
+}
+
 .summary {
   display: flex;
   flex-direction: column;
