@@ -38,4 +38,10 @@ export const pendingStore = (memo: string) => ({
   clear: () => write(`ppodong:pending:${memo}`, null),
 });
 
+/** Remembers that this browser has already celebrated a settled Bill. */
+export const celebrationStore = (billId: string) => ({
+  seen: (): boolean => read(`ppodong:celebrated:${billId}`) !== null,
+  mark: () => write(`ppodong:celebrated:${billId}`, '1'),
+});
+
 export const saveTheme = (theme: 'light' | 'dark') => write('ppodong:theme', theme);

@@ -1,12 +1,12 @@
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useEffect, useMemo, useState } from 'react';
 import { txUrl } from '../app/chain';
-import { loadHistory, rememberBill } from '../app/storage';
+import { celebrationStore, loadHistory, rememberBill } from '../app/storage';
 import { useStatuses } from '../app/useStatuses';
 import { billTotal, type Bill } from '../domain/bill';
 import { billHash, decodeBill, type LinkError } from '../domain/link';
 import { progress, type ShareStatus } from '../domain/status';
-import { CopyButton, Money, plain } from './bits';
+import { CopyButton, CountUp, Money, plain, stagger } from './bits';
 import { PayPanel } from './PayPanel';
 
 export function BillScreen({ payload }: { payload: string }) {
@@ -45,6 +45,12 @@ function Board({ bill }: { bill: Bill }) {
   const unknown = bill.shares.some((s) => statuses.get(s.reference)?.kind === 'error');
   const percent = Number((collected * 100n) / owed);
   const link = `${window.location.origin}${window.location.pathname}${billHash(bill)}`;
+  const [celebrated] = useState(() => celebrationStore(bill.id).seen());
+  const paid = complete ? 'Bill settled' : `${settledCount} of ${bill.shares.length} paid`;
+
+  useEffect(() => {
+    if (complete) celebrationStore(bill.id).mark();
+  }, [bill, complete]);
 
   useEffect(() => {
     rememberBill(bill, isOrganizer ? 'organizer' : 'participant');
@@ -60,6 +66,7 @@ function Board({ bill }: { bill: Bill }) {
         <p className="total">
           <Money units={billTotal(bill)} asset={bill.asset} hero />
         </p>
+        {complete && !celebrated && <Celebration />}
         <div
           className="progress"
           role="progressbar"
@@ -71,9 +78,14 @@ function Board({ bill }: { bill: Bill }) {
         >
           <span style={{ width: `${percent}%` }} />
         </div>
-        <p aria-live="polite">
-          <span className={collected > 0n ? 'money-in strong' : 'strong'}>{plain(collected, bill.asset)}</span> of{' '}
-          {plain(owed, bill.asset)} collected · {complete ? 'Bill settled' : `${settledCount} of ${bill.shares.length} paid`}
+        <p aria-hidden="true">
+          <span className={collected > 0n ? 'money-in strong' : 'strong'}>
+            <CountUp units={collected} asset={bill.asset} />
+          </span>{' '}
+          of {plain(owed, bill.asset)} collected · {paid}
+        </p>
+        <p className="visually-hidden" aria-live="polite">
+          {plain(collected, bill.asset)} of {plain(owed, bill.asset)} collected · {paid}
         </p>
         {unknown && (
           <p role="alert" className="notice">
@@ -98,14 +110,14 @@ function Board({ bill }: { bill: Bill }) {
           {complete ? 'Everyone has paid' : 'Pick your name to pay'}
         </h2>
         <ul className="list">
-          {bill.shares.map((s) => {
+          {bill.shares.map((s, index) => {
             const status = statuses.get(s.reference) ?? CHECKING;
             const expanded = open === s.reference;
             return (
-              <li key={s.reference}>
+              <li key={s.reference} style={stagger(index)}>
                 <button
                   type="button"
-                  className="list-row"
+                  className={status.kind === 'settled' ? 'list-row list-row-settled' : 'list-row'}
                   aria-expanded={expanded}
                   onClick={() => setOpen(expanded ? null : s.reference)}
                 >
@@ -125,7 +137,7 @@ function Board({ bill }: { bill: Bill }) {
               </li>
             );
           })}
-          <li className="list-row">
+          <li className="list-row" style={stagger(bill.shares.length)}>
             <Avatar name={bill.organizer.name} />
             <span className="grow">
               <span className="strong">{bill.organizer.name}</span>
@@ -145,8 +157,25 @@ function Board({ bill }: { bill: Bill }) {
 function Avatar({ name, settled = false }: { name: string; settled?: boolean }) {
   return (
     <span className={settled ? 'avatar avatar-settled' : 'avatar'} aria-hidden="true">
-      {settled ? '✓' : [...name][0]!.toUpperCase()}
+      {settled ? (
+        <svg className="check" viewBox="0 0 24 24" width="20" height="20">
+          <path d="M5 12.5l4.5 4.5L19 7.5" pathLength="1" />
+        </svg>
+      ) : (
+        [...name][0]!.toUpperCase()
+      )}
     </span>
+  );
+}
+
+/** One short burst when the whole Bill settles. Invisible once it ends, or with reduced motion. */
+function Celebration() {
+  return (
+    <div className="celebrate" aria-hidden="true">
+      {Array.from({ length: 12 }, (_, i) => (
+        <span key={i} style={stagger(i)} />
+      ))}
+    </div>
   );
 }
 

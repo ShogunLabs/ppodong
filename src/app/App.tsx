@@ -30,7 +30,7 @@ export function App() {
         <ThemeToggle />
         <WalletButton />
       </header>
-      <main id="main" tabIndex={-1}>
+      <main key={screen} id="main" className="screen-enter" tabIndex={-1}>
         {route.name === 'new' ? <NewBill /> : route.name === 'bill' ? <BillScreen payload={route.payload} /> : <Home />}
       </main>
     </Wallets>

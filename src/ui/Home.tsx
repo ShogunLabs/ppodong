@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { loadHistory } from '../app/storage';
 import { billTotal } from '../domain/bill';
 import { billHash } from '../domain/link';
-import { Money } from './bits';
+import { Money, stagger } from './bits';
 
 const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -35,8 +35,8 @@ export function Home() {
           </div>
         ) : (
           <ul className="list">
-            {history.map(({ bill, role }) => (
-              <li key={bill.id}>
+            {history.map(({ bill, role }, index) => (
+              <li key={bill.id} style={stagger(Math.min(index, 8))}>
                 <a className="list-row" href={billHash(bill)}>
                   <span className="grow">
                     <span className="strong">{bill.title}</span>

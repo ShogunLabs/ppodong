@@ -22,6 +22,12 @@
   --s8: 64px;
   --radius: 16px;
 
+  --dur-fast: 120ms;
+  --dur: 240ms;
+  --dur-slow: 600ms;
+  --stagger: 40ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
   --body: 'Open Sans', system-ui, sans-serif;
   --display: 'Montserrat', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -74,6 +80,7 @@ body {
   color: var(--ink);
   font: 400 16px/1.5 var(--body);
   -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -239,9 +246,9 @@ main:focus {
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color 120ms,
-    transform 120ms,
-    opacity 120ms;
+    background-color var(--dur-fast),
+    transform var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast);
 }
 
 .btn:hover:not(:disabled) {
@@ -463,7 +470,7 @@ button.list-row {
   display: block;
   height: 100%;
   background: var(--money-fill);
-  transition: width 400ms ease;
+  transition: width var(--dur-slow) var(--ease-out);
 }
 
 .panel {
@@ -750,8 +757,150 @@ input:not([type='radio']).total-input {
   justify-content: flex-start;
 }
 
+/*
+ * Motion. Every animation ends on the element's plain style, so switching motion off
+ * snaps to the end state and hides nothing. Nothing animates on exit.
+ * Transforms stay off any ancestor of .action-bar, which is fixed to the viewport.
+ */
+.screen-enter {
+  animation: fade var(--dur) var(--ease-out);
+}
+
+.list > li > .list-row,
+.list > li.list-row,
+.person,
+.item {
+  animation: rise var(--dur) var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * var(--stagger));
+}
+
+.list-row {
+  transition: background-color var(--dur-slow) var(--ease-out);
+}
+
+button.list-row:active,
+a.list-row:active {
+  background: var(--line);
+}
+
+.list-row-settled {
+  background: color-mix(in srgb, var(--money-fill) 7%, transparent);
+}
+
+.avatar {
+  transition:
+    background-color var(--dur-slow) var(--ease-out),
+    border-color var(--dur-slow) var(--ease-out);
+}
+
+.check path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: draw var(--dur-slow) var(--ease-out) var(--dur) backwards;
+}
+
+.expand {
+  animation: unfold var(--dur) var(--ease-out);
+}
+
+.chip {
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.chip:active {
+  transform: scale(0.94);
+}
+
+.chip[aria-pressed='true'] {
+  animation: pop var(--dur) var(--ease-out);
+}
+
+.segmented span {
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.segmented input:active + span {
+  transform: scale(0.96);
+}
+
+.celebrate {
+  position: relative;
+  height: 0;
+  pointer-events: none;
+}
+
+.celebrate span {
+  --angle: calc(var(--i) * 30deg);
+  position: absolute;
+  top: calc(var(--s6) * -1);
+  left: 50%;
+  width: var(--s1);
+  height: var(--s1);
+  border-radius: 50%;
+  background: var(--money-fill);
+  opacity: 0;
+  transform: rotate(var(--angle)) translateY(-96px) scale(0.4);
+  animation: burst calc(var(--dur-slow) * 1.5) var(--ease-out) backwards;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--s1));
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+  }
+
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.92);
+  }
+}
+
+@keyframes burst {
+  from {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateY(0) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
     transition: none !important;
   }
 }

@@ -39,6 +39,9 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
   const pending = pendingStore(key).get();
   const [attempt, setAttempt] = useState(0);
   const decidedFee = useServiceFee(bill, share, publicKey, attempt);
+  // Only a panel with nothing to report unfolds; payment news is never held back by motion.
+  const [unfold] = useState(() => flow.kind === 'idle' && pending === null);
+  const panel = unfold ? 'panel expand' : 'panel';
 
   const ports = (payer: PublicKey | null, fee: ServiceFee | null): PayPorts => ({
     scan: () => scan(bill, share),
@@ -109,7 +112,7 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
 
   if (status.kind !== 'unpaid' && !busy && !sent) {
     return (
-      <div className="panel">
+      <div className={status.kind === 'checking' ? panel : 'panel'}>
         {status.kind === 'checking' ? (
           <p role="status">Checking the chain for a Payment…</p>
         ) : (
@@ -130,7 +133,7 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
   const deciding = publicKey !== null && fee === undefined;
 
   return (
-    <div className="panel" ref={reveal}>
+    <div className={panel} ref={reveal}>
       {!sent && (
         <>
           <dl className="review">
@@ -309,7 +312,7 @@ function QrCode({ url, name, sends }: { url: string; name: string; sends: string
     };
   }, [url]);
   return (
-    <figure className="qr" ref={src ? reveal : undefined}>
+    <figure className="qr expand" ref={src ? reveal : undefined}>
       {src ? <img src={src} alt={`Solana Pay QR code for ${name}'s Share`} width={240} height={240} /> : <p>Making code…</p>}
       <figcaption className="muted small">
         Scan once with a wallet set to devnet. {sends} The board updates by itself.

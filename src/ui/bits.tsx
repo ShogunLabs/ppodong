@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useCountUp } from '../app/countUp';
 import { ASSETS, type Asset } from '../domain/asset';
 import { formatGrouped } from '../domain/money';
 
@@ -9,6 +10,20 @@ export const plain = (units: bigint, asset: Asset) => {
   const { whole, fraction } = formatGrouped(units, ASSETS[asset].decimals);
   return `${whole}.${fraction} ${asset}`;
 };
+
+/** Position in a list, for the staggered entrance. */
+export const stagger = (index: number) => ({ '--i': index }) as CSSProperties;
+
+/** A visual count-up. Hide it from assistive tech and announce the final amount separately. */
+export function CountUp({ units, asset }: { units: bigint; asset: Asset }) {
+  const shown = useCountUp(units);
+  if (shown === units) return plain(units, asset);
+  const { decimals } = ASSETS[asset];
+  const places = formatGrouped(units, decimals).fraction.length;
+  const { whole, fraction } = formatGrouped(shown, decimals);
+  // Same number of decimals on every frame, so the text does not jitter.
+  return `${whole}.${fraction.padEnd(places, '0').slice(0, places)} ${asset}`;
+}
 
 export function Money({ units, asset, hero = false }: { units: bigint; asset: Asset; hero?: boolean }) {
   const { whole, fraction } = formatGrouped(units, ASSETS[asset].decimals);
