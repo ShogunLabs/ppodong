@@ -15,11 +15,13 @@ import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { Connection, Keypair, PublicKey, SystemProgram } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { awaitConfirmation } from '../src/chain/confirm';
+import { loadFee } from '../src/chain/feeData';
 import { buildPaymentTransaction } from '../src/chain/payment';
 import { loadPreflight } from '../src/chain/preflightData';
 import { createScanner } from '../src/chain/scan';
 import { ASSETS, type Asset } from '../src/domain/asset';
 import { createBill, memoFor, type Bill } from '../src/domain/bill';
+import { parseFeeConfig, type ServiceFee } from '../src/domain/fee';
 import { decodeBill, encodeBill } from '../src/domain/link';
 import { preflight } from '../src/domain/preflight';
 
@@ -61,9 +63,9 @@ function newBill(asset: Asset): Bill {
   return result.value;
 }
 
-async function checkShape(bill: Bill, payer: PublicKey) {
+async function checkShape(bill: Bill, payer: PublicKey, fee: ServiceFee | null = null) {
   const share = bill.shares[0]!;
-  const { transaction } = await buildPaymentTransaction(connection, bill, share, payer);
+  const { transaction } = await buildPaymentTransaction(connection, bill, share, payer, fee);
   const message = transaction.compileMessage();
   const index = message.accountKeys.findIndex((k) => k.toBase58() === share.reference);
   if (index === -1 || message.isAccountSigner(index) || message.isAccountWritable(index)) {
@@ -74,25 +76,38 @@ async function checkShape(bill: Bill, payer: PublicKey) {
   return transaction;
 }
 
-/** Finds a real devnet wallet holding SOL and USDC, to act as an unsigned simulation payer. */
-async function findHolder(): Promise<PublicKey | null> {
+/**
+ * Finds real devnet wallets holding SOL and USDC. The first acts as an unsigned simulation
+ * payer, the second as a fee address that can really receive.
+ */
+async function findHolders(count: number): Promise<PublicKey[]> {
   const mint = new PublicKey(ASSETS.USDC.mint!);
-  const recent = await connection.getSignaturesForAddress(mint, { limit: 40 });
+  const found = new Map<string, PublicKey>();
+  const recent = await connection.getSignaturesForAddress(mint, { limit: 60 });
   for (const { signature } of recent) {
-    await sleep(400);
+    // The public RPC limits this call hard.
+    await sleep(1_500);
     const tx = await connection.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0 });
     for (const balance of tx?.meta?.postTokenBalances ?? []) {
-      if (balance.mint !== ASSETS.USDC.mint || !balance.owner) continue;
-      if (BigInt(balance.uiTokenAmount.amount) < 10_000n) continue;
+      if (balance.mint !== ASSETS.USDC.mint || !balance.owner || found.has(balance.owner)) continue;
+      if (BigInt(balance.uiTokenAmount.amount) < 20_000n) continue;
       const owner = new PublicKey(balance.owner);
       if (!PublicKey.isOnCurve(owner.toBytes())) continue;
       const account = await connection.getAccountInfo(owner);
       if (!account?.owner.equals(SystemProgram.programId) || account.lamports < 50_000_000) continue;
       const token = await connection.getAccountInfo(getAssociatedTokenAddressSync(mint, owner));
-      if (token) return owner;
+      if (token) found.set(balance.owner, owner);
+      if (found.size === count) return [...found.values()];
     }
   }
-  return null;
+  return [...found.values()];
+}
+
+async function simulate(label: string, asset: Asset, payer: PublicKey, fee: ServiceFee | null) {
+  const transaction = await checkShape(newBill(asset), payer, fee);
+  const { value } = await connection.simulateTransaction(transaction);
+  if (value.err) fail(`devnet rejected the ${label} in simulation: ${json(value.err)}\n${value.logs?.join('\n')}`);
+  log(`ok  devnet simulates the ${label} without error`, '(unsigned, nothing sent)');
 }
 
 async function dryChecks() {
@@ -126,13 +141,29 @@ async function dryChecks() {
   if (recent.length === 0 || fetched.some((tx) => !tx)) fail('the RPC did not return a batch of parsed transactions');
   log('ok  batch fetch of parsed transactions works on this RPC');
 
-  const holder = await findHolder();
+  const [holder, treasury] = await findHolders(2);
   if (!holder) return log('skipped  simulation, no funded USDC holder found in recent devnet activity');
+  for (const asset of ['SOL', 'USDC'] as const) await simulate(`${asset} Payment`, asset, holder, null);
+
+  // An unused address cannot receive 1% of 0.01 SOL and has no USDC account, so the fee is skipped.
+  const unused = parseFeeConfig(Keypair.generate().publicKey.toBase58(), '100')!;
   for (const asset of ['SOL', 'USDC'] as const) {
-    const transaction = await checkShape(newBill(asset), holder);
-    const { value } = await connection.simulateTransaction(transaction);
-    if (value.err) fail(`devnet rejected the ${asset} Payment in simulation: ${json(value.err)}\n${value.logs?.join('\n')}`);
-    log(`ok  devnet simulates the ${asset} Payment without error`, '(unsigned, nothing sent)');
+    const bill = newBill(asset);
+    const fee = await loadFee(connection, unused, bill, bill.shares[0]!, holder);
+    if (fee) fail(`an unused fee address should be skipped for ${asset}, got ${json(fee)}`);
+  }
+  log('ok  fee is skipped for an address that cannot receive it');
+
+  if (!treasury) return log('skipped  fee simulation, no second funded USDC holder found');
+  const config = parseFeeConfig(treasury.toBase58(), '100')!;
+  for (const asset of ['SOL', 'USDC'] as const) {
+    const bill = newBill(asset);
+    const fee = await loadFee(connection, config, bill, bill.shares[0]!, holder);
+    if (!fee) fail(`expected a fee for ${asset} with a funded fee address`);
+    const plain = await buildPaymentTransaction(connection, bill, bill.shares[0]!, holder);
+    const charged = await checkShape(bill, holder, fee);
+    if (charged.instructions.length !== plain.transaction.instructions.length + 1) fail('the fee transfer is missing');
+    await simulate(`${asset} Payment with a ${fee.amount} base unit fee`, asset, holder, fee);
   }
 }
 

@@ -161,6 +161,37 @@ describe('verifyPayment, SOL Bill', () => {
   });
 });
 
+describe('verifyPayment with a service fee in the same transaction', () => {
+  const b = bill('SOL');
+  const shareA = b.shares[0]!;
+
+  test('the Share settles when the fee goes to another address', () => {
+    const lamports: Fixture['lamports'] = [
+      [PAYER, 10_000_000, 8_990_000],
+      [ORGANIZER, 5_000_000, 6_000_000],
+      [STRANGER, 5_000_000, 5_005_000],
+    ];
+    expect(verifyPayment(tx({ lamports }), b, shareA)).toEqual({ kind: 'accepted' });
+  });
+
+  test('the Share settles when the fee address is the Organizer', () => {
+    const lamports: Fixture['lamports'] = [
+      [PAYER, 10_000_000, 8_990_000],
+      [ORGANIZER, 5_000_000, 6_005_000],
+    ];
+    expect(verifyPayment(tx({ lamports }), b, shareA)).toEqual({ kind: 'accepted' });
+  });
+
+  test('a fee paid elsewhere does not make up for a short Share', () => {
+    const lamports: Fixture['lamports'] = [
+      [PAYER, 10_000_000, 8_990_001],
+      [ORGANIZER, 5_000_000, 5_999_999],
+      [STRANGER, 5_000_000, 5_005_000],
+    ];
+    expect(verifyPayment(tx({ lamports }), b, shareA)).toEqual({ kind: 'rejected', reason: 'not-paid' });
+  });
+});
+
 describe('verifyPayment, USDC Bill', () => {
   const b = bill('USDC');
   const shareA = b.shares[0]!;

@@ -7,14 +7,22 @@ import { PublicKey, SystemProgram, Transaction, TransactionInstruction, type Con
 import { Buffer } from 'buffer';
 import { ASSETS } from '../domain/asset';
 import { memoFor, type Bill, type Share } from '../domain/bill';
+import type { ServiceFee } from '../domain/fee';
 import { MEMO_PROGRAM_ID } from '../domain/verify';
 
 /**
  * Instructions for one Payment: a memo naming the Share, then the transfer with the
  * Reference attached as a read-only, non-signer key so getSignaturesForAddress finds it.
  * USDC first makes sure the Organizer's token account exists (idempotent).
+ * A service fee is a second transfer, without the Reference, into an account that already
+ * exists; the payer never pays to create one for it.
  */
-export function buildPaymentInstructions(bill: Bill, share: Share, payer: PublicKey): TransactionInstruction[] {
+export function buildPaymentInstructions(
+  bill: Bill,
+  share: Share,
+  payer: PublicKey,
+  fee: ServiceFee | null = null,
+): TransactionInstruction[] {
   const organizer = new PublicKey(bill.organizer.wallet);
   const referenceKey = { pubkey: new PublicKey(share.reference), isSigner: false, isWritable: false };
   const memo = new TransactionInstruction({
@@ -27,7 +35,9 @@ export function buildPaymentInstructions(bill: Bill, share: Share, payer: Public
   if (mint === null) {
     const transfer = SystemProgram.transfer({ fromPubkey: payer, toPubkey: organizer, lamports: share.amount });
     transfer.keys.push(referenceKey);
-    return [memo, transfer];
+    if (!fee) return [memo, transfer];
+    const toFee = new PublicKey(fee.address);
+    return [memo, transfer, SystemProgram.transfer({ fromPubkey: payer, toPubkey: toFee, lamports: fee.amount })];
   }
 
   const mintKey = new PublicKey(mint);
@@ -35,11 +45,14 @@ export function buildPaymentInstructions(bill: Bill, share: Share, payer: Public
   const destination = getAssociatedTokenAddressSync(mintKey, organizer, true);
   const transfer = createTransferCheckedInstruction(source, mintKey, destination, payer, share.amount, decimals);
   transfer.keys.push(referenceKey);
-  return [
+  const instructions = [
     createAssociatedTokenAccountIdempotentInstruction(payer, destination, organizer, mintKey),
     memo,
     transfer,
   ];
+  if (!fee) return instructions;
+  const feeAccount = getAssociatedTokenAddressSync(mintKey, new PublicKey(fee.address), true);
+  return [...instructions, createTransferCheckedInstruction(source, mintKey, feeAccount, payer, fee.amount, decimals)];
 }
 
 export type BuiltPayment = { transaction: Transaction; blockhash: string; lastValidBlockHeight: number };
@@ -49,10 +62,11 @@ export async function buildPaymentTransaction(
   bill: Bill,
   share: Share,
   payer: PublicKey,
+  fee: ServiceFee | null = null,
 ): Promise<BuiltPayment> {
   const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
   const transaction = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }).add(
-    ...buildPaymentInstructions(bill, share, payer),
+    ...buildPaymentInstructions(bill, share, payer, fee),
   );
   return { transaction, blockhash, lastValidBlockHeight };
 }

@@ -13,6 +13,7 @@ export async function loadPreflight(
   bill: Bill,
   share: Share,
   payer: PublicKey,
+  serviceFee = 0n,
 ): Promise<PreflightInput> {
   const organizer = new PublicKey(bill.organizer.wallet);
   const { mint } = ASSETS[bill.asset];
@@ -39,6 +40,7 @@ export async function loadPreflight(
   return {
     asset: bill.asset,
     amount: share.amount,
+    serviceFee,
     payer: payer.toBase58(),
     organizer: bill.organizer.wallet,
     payerLamports: BigInt(payerLamports),

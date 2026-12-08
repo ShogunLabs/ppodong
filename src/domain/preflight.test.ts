@@ -7,6 +7,7 @@ const PAYER = 'HN7cABqLq46Es1jh92dQQisAq662SmxELLLsHHe4YWrH';
 const sol: PreflightInput = {
   asset: 'SOL',
   amount: 10_000_000n,
+  serviceFee: 0n,
   payer: PAYER,
   organizer: ORGANIZER,
   payerLamports: 1_000_000_000n,
@@ -40,6 +41,26 @@ describe('preflight', () => {
     expect(preflight({ ...sol, amount: 890_879n })).toEqual({ kind: 'below-rent-minimum', minimum: 890_880n });
     expect(preflight({ ...sol, amount: 890_880n })).toBeNull();
     expect(preflight({ ...sol, amount: 1n, organizerLamports: 2_000_000n })).toBeNull();
+  });
+
+  test('a SOL payment must cover the service fee on top of the Share', () => {
+    const withFee = { ...sol, serviceFee: 50_000n };
+    expect(preflight({ ...withFee, payerLamports: 10_945_879n })).toEqual({
+      kind: 'insufficient-sol',
+      needed: 10_945_880n,
+      available: 10_945_879n,
+    });
+    expect(preflight({ ...withFee, payerLamports: 10_945_880n })).toBeNull();
+  });
+
+  test('a USDC payment must hold the Share plus the service fee', () => {
+    const withFee = { ...sol, asset: 'USDC' as const, amount: 5_000_000n, serviceFee: 25_000n };
+    expect(preflight({ ...withFee, payerTokenUnits: 5_024_999n })).toEqual({
+      kind: 'insufficient-token',
+      needed: 5_025_000n,
+      available: 5_024_999n,
+    });
+    expect(preflight({ ...withFee, payerTokenUnits: 5_025_000n })).toBeNull();
   });
 
   const usdc: PreflightInput = { ...sol, asset: 'USDC', amount: 5_000_000n, payerTokenUnits: 5_000_000n };

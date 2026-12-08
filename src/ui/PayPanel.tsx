@@ -4,6 +4,7 @@ import bs58 from 'bs58';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { connection, scan, txUrl } from '../app/chain';
+import { useServiceFee } from '../app/fee';
 import { runFlow, usePayFlow } from '../app/payStore';
 import { pendingStore } from '../app/storage';
 import { awaitConfirmation } from '../chain/confirm';
@@ -11,6 +12,8 @@ import { followPayment, payShare, type PayPorts } from '../chain/pay';
 import { buildPaymentTransaction } from '../chain/payment';
 import { loadPreflight } from '../chain/preflightData';
 import { memoFor, type Bill, type Share } from '../domain/bill';
+import type { ServiceFee } from '../domain/fee';
+import { formatAmount } from '../domain/money';
 import { preflight } from '../domain/preflight';
 import { transferRequestUrl } from '../domain/solanaPay';
 import type { PayFlow, ShareStatus } from '../domain/status';
@@ -24,6 +27,9 @@ const reveal = (node: Element | null) => {
   node?.scrollIntoView({ block: 'nearest' });
 };
 
+/** The fee each running attempt was built with, so a reopened panel shows what is being signed. */
+const attemptFees = new Map<string, ServiceFee | null>();
+
 export function PayPanel({ bill, share, status, onChange }: Props) {
   const { publicKey, signTransaction } = useWallet();
   const openWallet = useOpenWallet();
@@ -31,12 +37,14 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
   const flow = usePayFlow(key);
   const [qr, setQr] = useState(false);
   const pending = pendingStore(key).get();
+  const [attempt, setAttempt] = useState(0);
+  const decidedFee = useServiceFee(bill, share, publicKey, attempt);
 
-  const ports = (payer: PublicKey | null): PayPorts => ({
+  const ports = (payer: PublicKey | null, fee: ServiceFee | null): PayPorts => ({
     scan: () => scan(bill, share),
-    preflight: async () => preflight(await loadPreflight(connection, bill, share, payer!)),
+    preflight: async () => preflight(await loadPreflight(connection, bill, share, payer!, fee?.amount)),
     sign: async () => {
-      const built = await buildPaymentTransaction(connection, bill, share, payer!);
+      const built = await buildPaymentTransaction(connection, bill, share, payer!, fee);
       const signed = await signTransaction!(built.transaction);
       const raw = signed.serialize();
       // A wallet may swap in a newer blockhash. The current one is then a safe upper bound.
@@ -66,15 +74,19 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
   const follow = () =>
     runFlow(key, async (emit) => {
       const earlier = pendingStore(key).get();
-      if (earlier) await followPayment(ports(null), earlier, emit);
+      if (earlier) await followPayment(ports(null, null), earlier, emit);
       onChange();
     });
 
-  const pay = () =>
+  const pay = () => {
+    if (decidedFee === undefined) return;
     runFlow(key, async (emit) => {
-      await payShare(ports(publicKey), emit);
+      attemptFees.set(key, decidedFee);
+      await payShare(ports(publicKey, decidedFee), emit);
+      setAttempt((n) => n + 1);
       onChange();
     });
+  };
 
   // A Payment sent before a reload is picked up again before anything else is offered.
   useEffect(() => {
@@ -114,20 +126,35 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
 
   const isOrganizer = publicKey?.toBase58() === bill.organizer.wallet;
   const unsupported = publicKey !== null && !signTransaction;
+  const fee = busy ? attemptFees.get(key) : decidedFee;
+  const deciding = publicKey !== null && fee === undefined;
 
   return (
     <div className="panel" ref={reveal}>
       {!sent && (
         <>
           <dl className="review">
+            {fee ? (
+              <>
+                <Line label={`${share.name}'s Share`} units={share.amount} asset={bill.asset} />
+                <Line label={`Service fee (${formatAmount(BigInt(fee.bps), 2)}%)`} units={fee.amount} asset={bill.asset} />
+                <div className="review-total">
+                  <dt>{share.name} pays in total</dt>
+                  <dd>
+                    <Money units={share.amount + fee.amount} asset={bill.asset} />
+                  </dd>
+                </div>
+              </>
+            ) : (
+              <div>
+                <dt>{share.name} pays</dt>
+                <dd>
+                  <Money units={share.amount} asset={bill.asset} />
+                </dd>
+              </div>
+            )}
             <div>
-              <dt>{share.name} pays</dt>
-              <dd>
-                <Money units={share.amount} asset={bill.asset} />
-              </dd>
-            </div>
-            <div>
-              <dt>To {bill.organizer.name}</dt>
+              <dt>{fee ? `${bill.organizer.name} receives the Share at` : `To ${bill.organizer.name}`}</dt>
               <dd className="address">{bill.organizer.wallet}</dd>
             </div>
           </dl>
@@ -158,10 +185,16 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
             <button
               type="button"
               className="btn btn-primary btn-large"
-              disabled={busy || isOrganizer || unsupported}
+              disabled={busy || deciding || isOrganizer || unsupported}
               onClick={publicKey ? pay : openWallet}
             >
-              {busy ? busyLabel(flow) : publicKey ? `Pay ${plain(share.amount, bill.asset)}` : 'Connect wallet to pay'}
+              {busy
+                ? busyLabel(flow)
+                : !publicKey
+                  ? 'Connect wallet to pay'
+                  : fee === undefined
+                    ? 'Checking…'
+                    : `Pay ${plain(share.amount + (fee?.amount ?? 0n), bill.asset)}`}
             </button>
           </div>
           {!busy && (
@@ -169,7 +202,13 @@ export function PayPanel({ bill, share, status, onChange }: Props) {
               {qr ? 'Hide QR code' : 'Pay by phone'}
             </button>
           )}
-          {qr && !busy && <QrCode url={transferRequestUrl(bill, share)} name={share.name} />}
+          {qr && !busy && (
+            <QrCode
+              url={transferRequestUrl(bill, share)}
+              name={share.name}
+              sends={fee ? `The code sends ${plain(share.amount, bill.asset)} to ${bill.organizer.name}.` : null}
+            />
+          )}
         </>
       )}
     </div>
@@ -247,7 +286,18 @@ function Receipt({ signature, label = 'View transaction' }: { signature: string;
   );
 }
 
-function QrCode({ url, name }: { url: string; name: string }) {
+function Line({ label, units, asset }: { label: string; units: bigint; asset: Bill['asset'] }) {
+  return (
+    <div className="review-line">
+      <dt>{label}</dt>
+      <dd>
+        <Money units={units} asset={asset} />
+      </dd>
+    </div>
+  );
+}
+
+function QrCode({ url, name, sends }: { url: string; name: string; sends: string | null }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let live = true;
@@ -262,7 +312,7 @@ function QrCode({ url, name }: { url: string; name: string }) {
     <figure className="qr" ref={src ? reveal : undefined}>
       {src ? <img src={src} alt={`Solana Pay QR code for ${name}'s Share`} width={240} height={240} /> : <p>Making code…</p>}
       <figcaption className="muted small">
-        Scan once with a wallet set to devnet. The board updates by itself.
+        Scan once with a wallet set to devnet. {sends} The board updates by itself.
       </figcaption>
       <a href={url}>Open in a wallet on this device</a>
     </figure>

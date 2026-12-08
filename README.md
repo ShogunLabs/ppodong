@@ -17,6 +17,31 @@ Use a Wallet Standard wallet (Phantom, Solflare and others) set to devnet.
 
 `VITE_RPC_URL` picks the devnet RPC. The default is `https://api.devnet.solana.com`, which rate limits. Put your own in `.env.local`.
 
+## Service fee
+
+Off by default. To turn it on, set both values in `.env.local` (see [.env.example](.env.example)) and rebuild:
+
+```sh
+VITE_FEE_ADDRESS=<your devnet wallet>
+VITE_FEE_BPS=50          # 0.5%. Whole number, 1 to 100
+```
+
+If either value is missing or invalid, there is no fee. A Bill link cannot set or change it.
+
+The fee is added on top, so the Organizer still receives the exact Share. The pay panel shows the Share, the fee and the total before anything is signed. It is rounded down, and skipped when it could make a Payment fail:
+
+- SOL: the fee address would still hold less than the rent minimum (about 0.00089 SOL).
+- USDC: the fee wallet has no USDC token account. Payers are never asked to create it.
+- The payer is the fee address, or the lookup fails.
+
+A payer who can cover the Share but not the Share plus the fee is stopped before signing.
+
+Before you rely on it:
+
+- **It is easy to avoid.** QR and Solana Pay payments carry no fee, and anyone can build the transfer themselves. The check that marks a Share paid does not require it.
+- **Devnet only.** It moves test funds and earns nothing.
+- **Get legal advice before charging real users.** A fee on a payment can change how the app is regulated. See [docs/research/us-canada.md](docs/research/us-canada.md) and [docs/research/revenue.md](docs/research/revenue.md).
+
 ## Test
 
 ```sh
@@ -31,7 +56,7 @@ bun run build
 bun run e2e
 ```
 
-Without a funded key this runs only the free checks: Bill link round trip, an unpaid status read, the empty-wallet preflight, the transaction shape, and an unsigned devnet simulation of SOL and USDC Payments. It then exits with code 2 and `NEEDS FUNDED KEY`. That is not a pass.
+Without a funded key this runs only the free checks: Bill link round trip, an unpaid status read, the empty-wallet preflight, the transaction shape, and an unsigned devnet simulation of SOL and USDC Payments, with and without a service fee. It then exits with code 2 and `NEEDS FUNDED KEY`. That is not a pass.
 
 For the full run (send, confirm, detect):
 
@@ -69,7 +94,7 @@ Upload `dist/` to any static host. Asset paths are relative and routing uses the
 
 | Path | Holds |
 |------|-------|
-| `src/domain/` | Pure rules: money, split, Bill, Bill link, payment check, preflight |
+| `src/domain/` | Pure rules: money, split, Bill, Bill link, payment check, preflight, fee |
 | `src/chain/` | RPC work: build, scan, confirm, and the pay sequence |
 | `src/app/`, `src/ui/` | Routing, storage, polling and screens |
 | `scripts/devnet-e2e.ts` | The devnet check |

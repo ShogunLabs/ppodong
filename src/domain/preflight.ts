@@ -4,6 +4,8 @@ import type { Asset } from './asset';
 export type PreflightInput = {
   asset: Asset;
   amount: bigint;
+  /** Paid on top of the amount, in the same asset. 0 when there is no fee. */
+  serviceFee: bigint;
   payer: string;
   organizer: string;
   payerLamports: bigint;
@@ -30,13 +32,14 @@ export function preflight(input: PreflightInput): PreflightProblem | null {
     if (input.organizerLamports + input.amount < input.rentExemptMinimum) {
       return { kind: 'below-rent-minimum', minimum: input.rentExemptMinimum };
     }
-    const needed = input.amount + input.feeLamports + input.rentExemptMinimum;
+    const needed = input.amount + input.serviceFee + input.feeLamports + input.rentExemptMinimum;
     if (input.payerLamports < needed) return { kind: 'insufficient-sol', needed, available: input.payerLamports };
     return null;
   }
 
   const available = input.payerTokenUnits ?? 0n;
-  if (available < input.amount) return { kind: 'insufficient-token', needed: input.amount, available };
+  const owed = input.amount + input.serviceFee;
+  if (available < owed) return { kind: 'insufficient-token', needed: owed, available };
   const needed =
     input.feeLamports + input.rentExemptMinimum + (input.organizerHasTokenAccount ? 0n : input.tokenAccountRent);
   if (input.payerLamports < needed) return { kind: 'insufficient-sol', needed, available: input.payerLamports };

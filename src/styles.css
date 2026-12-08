@@ -499,6 +499,26 @@ button.list-row {
   font-size: 30px;
 }
 
+.review .review-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s2);
+}
+
+.review .review-line dt {
+  font-size: 14px;
+}
+
+.review .review-line .money {
+  font-size: 16px;
+}
+
+.review .review-total {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s2);
+}
+
 .qr {
   display: flex;
   flex-direction: column;
