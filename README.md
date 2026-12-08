@@ -1,0 +1,86 @@
+# ppodong
+
+Split a bill, send one link, get paid back on Solana. **Devnet only.**
+
+The feature list, design direction and test seams are in [docs/MVP.md](docs/MVP.md). Terms are in [GLOSSARY.md](GLOSSARY.md).
+
+## Run
+
+Needs [Bun](https://bun.sh) 1.3.
+
+```sh
+bun install
+bun run dev
+```
+
+Use a Wallet Standard wallet (Phantom, Solflare and others) set to devnet.
+
+`VITE_RPC_URL` picks the devnet RPC. The default is `https://api.devnet.solana.com`, which rate limits. Put your own in `.env.local`.
+
+## Test
+
+```sh
+bun test src        # or: bun run test
+bun run typecheck
+bun run build
+```
+
+## Devnet end to end
+
+```sh
+bun run e2e
+```
+
+Without a funded key this runs only the free checks: Bill link round trip, an unpaid status read, the empty-wallet preflight, the transaction shape, and an unsigned devnet simulation of SOL and USDC Payments. It then exits with code 2 and `NEEDS FUNDED KEY`. That is not a pass.
+
+For the full run (send, confirm, detect):
+
+1. Make a throwaway key. Never use a key that holds real funds.
+
+   ```sh
+   bun -e "const {Keypair}=require('@solana/web3.js'); const k=Keypair.generate(); console.log(k.publicKey.toBase58()); console.log(JSON.stringify([...k.secretKey]))"
+   ```
+
+2. Open [faucet.solana.com](https://faucet.solana.com) in a browser, pick devnet, and send SOL to the printed address. The `requestAirdrop` RPC call is closed on the public devnet, so the script cannot do this itself. 0.1 SOL covers several runs.
+
+3. Run with the secret (the JSON byte array or base58):
+
+   ```sh
+   E2E_PAYER_SECRET='[1,2,...]' bun run e2e
+   ```
+
+   PowerShell: `$env:E2E_PAYER_SECRET='[1,2,...]'; bun run e2e`
+
+Each run pays 0.01 SOL to a throwaway Organizer address.
+
+To try USDC in the app, get devnet USDC from [faucet.circle.com](https://faucet.circle.com).
+
+## Deploy
+
+The app is a static site with no backend.
+
+```sh
+bun run build
+```
+
+Upload `dist/` to any static host. Asset paths are relative and routing uses the URL hash, so it works in a subfolder with no rewrite rules. `VITE_RPC_URL` is read at build time and is visible to anyone, so don't put a secret API key in it without domain restrictions. Serve over HTTPS, which copy and share need.
+
+## Layout
+
+| Path | Holds |
+|------|-------|
+| `src/domain/` | Pure rules: money, split, Bill, Bill link, payment check, preflight |
+| `src/chain/` | RPC work: build, scan, confirm, and the pay sequence |
+| `src/app/`, `src/ui/` | Routing, storage, polling and screens |
+| `scripts/devnet-e2e.ts` | The devnet check |
+
+## Limits
+
+- Devnet only. Nothing here has been audited.
+- Anyone can craft a Bill link with any recipient. Check the address and trust the sender. See [ADR 0001](docs/adr/0001-no-custom-program-for-mvp.md).
+- A Bill cannot be edited. Make a new one.
+- History lives in one browser's local storage.
+- The app cannot stop a second payment made by scanning the same QR code twice, or from two devices at once. Wallet payments from this browser are re-checked before signing.
+- If a transaction sent from this browser confirms but fails the payment check, for example because the wallet rewrote it, Pay stays off for that Share here. Check the transaction on the explorer.
+- A Payment must arrive in one transaction with the Share's memo. A manual transfer, or a QR wallet that drops the memo, will not mark the Share paid.
+- Shares smaller than the rent minimum (about 0.00089 SOL) cannot be sent to an Organizer wallet that holds no SOL.
