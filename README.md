@@ -2,7 +2,31 @@
 
 Split a bill, send one link, get paid back on Solana. **Devnet only.**
 
-The feature list, design direction and test seams are in [docs/MVP.md](docs/MVP.md). Terms are in [GLOSSARY.md](GLOSSARY.md).
+One person pays the bill and shares a link. Everyone else opens it, picks their name and pays in SOL or USDC, from a browser wallet or by scanning a QR code. The board marks each Share paid by reading the chain. There is no backend, no account and no custom program.
+
+<p align="center">
+  <img src="docs/screenshots/board-mobile-light.png" width="32%" alt="Bill board on a phone showing 2 of 3 people paid">
+  <img src="docs/screenshots/pay-mobile-dark.png" width="32%" alt="Pay panel in dark mode showing the Share, service fee and total">
+  <img src="docs/screenshots/itemized-mobile-light.png" width="32%" alt="Splitting by item, with tax and tip">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/home-empty-desktop-light.png" width="80%" alt="Home screen on desktop">
+</p>
+
+## Features
+
+- Split equally, by exact amount, by percent, or by item with tax and tip
+- SOL or USDC
+- One shareable Bill link
+- Pay with any Wallet Standard wallet, or by Solana Pay QR
+- Live board with progress and a receipt link for each Payment
+- Optional service fee for whoever hosts the app, off by default
+- Bill history in your browser, light and dark themes, reduced motion support
+
+SOL Payments, with and without the fee, have been sent and detected on devnet. A real USDC Payment, a wallet extension and QR scanning have not been tested yet.
+
+The full feature list, design direction and test seams are in [docs/MVP.md](docs/MVP.md). Terms are in [GLOSSARY.md](GLOSSARY.md).
 
 ## Run
 

@@ -271,6 +271,7 @@ main:focus {
 }
 
 .btn.btn-primary:hover:not(:disabled) {
+  background: var(--ink);
   opacity: 0.86;
 }
 
