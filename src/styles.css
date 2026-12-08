@@ -803,7 +803,10 @@ a.list-row:active {
   animation: draw var(--dur-slow) var(--ease-out) var(--dur) backwards;
 }
 
-.expand {
+/* Never the panel itself: clip-path would also clip its fixed Pay bar and payment messages. */
+.panel.expand > .review,
+.panel.expand > .notice,
+.qr.expand {
   animation: unfold var(--dur) var(--ease-out);
 }
 
