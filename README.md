@@ -28,13 +28,13 @@ VITE_FEE_BPS=50          # 0.5%. Whole number, 1 to 100
 
 If either value is missing or invalid, there is no fee. A Bill link cannot set or change it.
 
-The fee is added on top, so the Organizer still receives the exact Share. The pay panel shows the Share, the fee and the total before anything is signed. It is rounded down, and skipped when it could make a Payment fail:
+The fee is added on top, so the Organizer still receives the exact Share. The pay panel shows the Share, the fee and the total before anything is signed. It is rounded down to a whole cent (0.00001 for SOL), and skipped when it could make a Payment fail:
 
 - SOL: the fee address would still hold less than the rent minimum (about 0.00089 SOL).
 - USDC: the fee wallet has no USDC token account. Payers are never asked to create it.
-- The payer is the fee address, or the lookup fails.
+- The payer is the fee address, or the lookup fails or takes over 5 seconds. A rate-limited RPC therefore loses fees, so use your own in production.
 
-A payer who can cover the Share but not the Share plus the fee is stopped before signing.
+A payer who can cover the Share but not the Share plus the fee pays no fee.
 
 Before you rely on it:
 

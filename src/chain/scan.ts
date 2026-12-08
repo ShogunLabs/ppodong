@@ -43,7 +43,7 @@ export function createScanner(connection: ScanRpc): Scanner {
         const chunk = batchOfThisScan.slice(i, i + BATCH);
         const txs = await connection.getParsedTransactions(
           chunk.map((c) => c.signature),
-          { maxSupportedTransactionVersion: 0, commitment: 'confirmed' },
+          { maxSupportedTransactionVersion: 1, commitment: 'confirmed' },
         );
         for (const [j, { signature }] of chunk.entries()) {
           const tx = txs[j];

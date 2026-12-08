@@ -80,6 +80,25 @@ describe('loadFee', () => {
     expect(await fee('USDC', { [ata]: tokenAccount(AccountState.Frozen) })).toBeNull();
   });
 
+  test('SOL: skips the fee when the payer only has enough for the Share', async () => {
+    const payer = new PublicKey('HN7cABqLq46Es1jh92dQQisAq662SmxELLLsHHe4YWrH');
+    const b = bill('SOL');
+    const withPayer = (lamports: number) =>
+      loadFee(
+        rpc({
+          [TREASURY]: account(SystemProgram.programId),
+          [payer.toBase58()]: account(SystemProgram.programId, Buffer.alloc(0), lamports),
+        }),
+        config,
+        b,
+        b.shares[0]!,
+        payer,
+      );
+    // Share 10,000,000 + reserve 20,000 + rent 890,880 = 10,910,880
+    expect(await withPayer(10_910_880)).toBeNull();
+    expect((await withPayer(11_010_880))?.amount).toBe(100_000n);
+  });
+
   test('skips the fee when the lookup fails', async () => {
     const b = bill('SOL');
     const down: FeeRpc = {

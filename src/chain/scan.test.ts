@@ -101,6 +101,20 @@ describe('createScanner', () => {
     expect((await createScanner(rpc(flood, {}))(BILL, SHARE)).kind).toBe('error');
   });
 
+  test('reads a Payment sent as a version 1 transaction', async () => {
+    const base = rpc([info('v1')], { v1: payment(1_000_000) });
+    const scan = createScanner({
+      ...base,
+      // What a real RPC does when the caller cannot take the version it holds.
+      getParsedTransactions: async (signatures, config) => {
+        const max = typeof config === 'object' ? config.maxSupportedTransactionVersion : undefined;
+        if ((max ?? 0) < 1) throw new Error('Transaction version (1) is not supported');
+        return base.getParsedTransactions(signatures, config);
+      },
+    });
+    expect((await scan(BILL, SHARE)).kind).toBe('settled');
+  });
+
   test('reports an RPC failure as an error', async () => {
     const scan = createScanner({
       getSignaturesForAddress: async () => {

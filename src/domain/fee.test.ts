@@ -41,6 +41,7 @@ describe('decideFee', () => {
     feeLamports: 1_000_000n,
     rentExemptMinimum: 890_880n,
     feeTokenAccountExists: false,
+    payerSpendable: null,
   };
   const usdc: FeeFacts = { ...sol, asset: 'USDC', feeLamports: 0n, feeTokenAccountExists: true };
 
@@ -62,7 +63,19 @@ describe('decideFee', () => {
     expect(decideFee(config, { ...sol, feeLamports: 0n })).toBeNull();
     expect(decideFee(config, { ...sol, feeLamports: 790_879n })).toBeNull();
     expect(decideFee(config, { ...sol, feeLamports: 790_880n })?.amount).toBe(100_000n);
-    expect(decideFee(config, { ...sol, feeLamports: 0n, shareAmount: 89_088_000n })?.amount).toBe(890_880n);
+    expect(decideFee(config, { ...sol, feeLamports: 0n, shareAmount: 90_000_000n })?.amount).toBe(900_000n);
+  });
+
+  test('charges only whole steps, so a USDC fee is whole cents', () => {
+    // 1% of 17.76 USDC is 0.1776
+    expect(decideFee(config, { ...usdc, shareAmount: 17_760_000n })?.amount).toBe(170_000n);
+    expect(decideFee(config, { ...usdc, shareAmount: 999_999n })).toBeNull();
+  });
+
+  test('skips the fee rather than block a payer who cannot cover it', () => {
+    expect(decideFee(config, { ...usdc, payerSpendable: 10_000_000n })).toBeNull();
+    expect(decideFee(config, { ...usdc, payerSpendable: 10_099_999n })).toBeNull();
+    expect(decideFee(config, { ...usdc, payerSpendable: 10_100_000n })?.amount).toBe(100_000n);
   });
 
   test('skips a token fee when the fee owner has no token account', () => {

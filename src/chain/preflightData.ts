@@ -5,7 +5,7 @@ import type { Bill, Share } from '../domain/bill';
 import type { PreflightInput } from '../domain/preflight';
 
 /** Base fee for one signature plus headroom for a wallet-added priority fee. */
-const FEE_RESERVE = 20_000n;
+export const FEE_RESERVE = 20_000n;
 const TOKEN_ACCOUNT_SIZE = 165;
 
 export async function loadPreflight(

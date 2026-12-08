@@ -53,7 +53,7 @@ function newBill(asset: Asset): Bill {
   const result = createBill({
     title: 'Devnet e2e',
     asset,
-    total: asset === 'SOL' ? 30_000_000n : 30_000n,
+    total: asset === 'SOL' ? 30_000_000n : 6_000_000n,
     organizerName: 'Organizer',
     organizerWallet: Keypair.generate().publicKey.toBase58(),
     participantNames: ['Payer', 'Other'],
@@ -87,10 +87,10 @@ async function findHolders(count: number): Promise<PublicKey[]> {
   for (const { signature } of recent) {
     // The public RPC limits this call hard.
     await sleep(1_500);
-    const tx = await connection.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0 });
+    const tx = await connection.getParsedTransaction(signature, { maxSupportedTransactionVersion: 1 });
     for (const balance of tx?.meta?.postTokenBalances ?? []) {
       if (balance.mint !== ASSETS.USDC.mint || !balance.owner || found.has(balance.owner)) continue;
-      if (BigInt(balance.uiTokenAmount.amount) < 20_000n) continue;
+      if (BigInt(balance.uiTokenAmount.amount) < 3_000_000n) continue;
       const owner = new PublicKey(balance.owner);
       if (!PublicKey.isOnCurve(owner.toBytes())) continue;
       const account = await connection.getAccountInfo(owner);
@@ -136,7 +136,7 @@ async function dryChecks() {
   const recent = await connection.getSignaturesForAddress(new PublicKey(ASSETS.USDC.mint!), { limit: 3 });
   const fetched = await connection.getParsedTransactions(
     recent.map((r) => r.signature),
-    { maxSupportedTransactionVersion: 0, commitment: 'confirmed' },
+    { maxSupportedTransactionVersion: 1, commitment: 'confirmed' },
   );
   if (recent.length === 0 || fetched.some((tx) => !tx)) fail('the RPC did not return a batch of parsed transactions');
   log('ok  batch fetch of parsed transactions works on this RPC');

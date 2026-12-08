@@ -3,6 +3,7 @@ import { PublicKey, SystemProgram, type Connection } from '@solana/web3.js';
 import { ASSETS } from '../domain/asset';
 import type { Bill, Share } from '../domain/bill';
 import { decideFee, type FeeConfig, type ServiceFee } from '../domain/fee';
+import { FEE_RESERVE } from './preflightData';
 
 export type FeeRpc = Pick<Connection, 'getAccountInfo' | 'getMinimumBalanceForRentExemption'>;
 
@@ -49,21 +50,36 @@ async function lookUp(
     feeLamports: 0n,
     rentExemptMinimum: 0n,
     feeTokenAccountExists: false,
+    payerSpendable: null,
   };
 
   if (mint === null) {
-    const [account, rent] = await Promise.all([
+    const [account, rent, held] = await Promise.all([
       rpc.getAccountInfo(owner, 'confirmed'),
       rpc.getMinimumBalanceForRentExemption(0),
+      payer ? rpc.getAccountInfo(payer, 'confirmed') : null,
     ]);
     // A program or data account may refuse the transfer, which would sink the whole Payment.
     if (account && (account.executable || !account.owner.equals(SystemProgram.programId))) return null;
-    return decideFee(config, { ...facts, feeLamports: BigInt(account?.lamports ?? 0), rentExemptMinimum: BigInt(rent) });
+    // The same reserve preflight keeps back for network cost and the payer's own rent minimum.
+    const payerSpendable = payer ? BigInt(held?.lamports ?? 0) - FEE_RESERVE - BigInt(rent) : null;
+    return decideFee(config, {
+      ...facts,
+      feeLamports: BigInt(account?.lamports ?? 0),
+      rentExemptMinimum: BigInt(rent),
+      payerSpendable,
+    });
   }
 
-  const address = getAssociatedTokenAddressSync(new PublicKey(mint), owner, true);
-  const info = await rpc.getAccountInfo(address, 'confirmed');
+  const mintKey = new PublicKey(mint);
+  const address = getAssociatedTokenAddressSync(mintKey, owner, true);
+  const source = payer ? getAssociatedTokenAddressSync(mintKey, payer, true) : null;
+  const [info, held] = await Promise.all([
+    rpc.getAccountInfo(address, 'confirmed'),
+    source ? rpc.getAccountInfo(source, 'confirmed') : null,
+  ]);
   if (!info) return null;
   const token = unpackAccount(address, info);
-  return decideFee(config, { ...facts, feeTokenAccountExists: token.isInitialized && !token.isFrozen });
+  const payerSpendable = source ? (held ? unpackAccount(source, held).amount : 0n) : null;
+  return decideFee(config, { ...facts, feeTokenAccountExists: token.isInitialized && !token.isFrozen, payerSpendable });
 }
